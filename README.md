@@ -83,3 +83,80 @@ sha256sum -c SHA256SUMS.txt
 
 ### 2026-12-13
 - **时钟**：修复「铃声选不了」。根因是 `j7.c.a()` 把 `RINGTONE_PICKER` 的 `setPackage` 钉死成 `com.android.settings`，而 AOSP 的设置应用里没有 `RingtonePickerActivity`，Activity 启动即返回。同时 `com.oplus.clock.common.utils.f.c()` 用 `OplusBuild.getOplusOSVERSION() >= 22` 判断是否使用标准 action，桩类返回 17 导致走了私有 action `oppo.intent.action.ACTION_MUSIC_SELECT`（AOSP 无人处理）。两处均已修正：`f.c()` 恒 true + 去掉 `setPackage`，现在正确解析到 `com.android.soundpicker/.RingtonePickerActivity`，铃声列表正常。
+---
+
+## 一键安装
+
+从 Release 下载**全部附件**到同一目录，然后：
+
+```bash
+chmod +x install.sh
+./install.sh              # 装 APK + 配置白名单/权限
+./install.sh --apps-only  # 只装 APK
+./install.sh --perms-only # 只配权限（APK 已装好）
+./install.sh --uninstall  # 全部卸载
+```
+
+脚本会处理：Play 保护拦截（自动开关 `verifier_verify_adb_installs`）、签名冲突（自动卸载原厂版重装）、电池白名单、appops、天气定位权限，并在检测到 `org.lineageos.etar` 仍启用时提示你禁用它。
+
+---
+
+## 附录：替代原生应用的建议
+
+原厂应用移植有边界，下面这些是踩过坑之后的实际建议。
+
+### 短信
+
+| 应用 | 包名 | 说明 |
+| --- | --- | --- |
+| **Fossify Messages** | `org.fossify.messages` | 推荐。开源、无广告、无联网、约 7 MB、支持双卡，界面 Material 3。F-Droid/Play 均可下 |
+| Google Messages | `com.google.android.apps.messaging` | 官方维护，功能最全；但 RCS 在中国大陆不可用，实际只能发普通短信 |
+| Textra SMS | `com.textra` | 高度可定制、启动快；闭源，免费版有广告 |
+| LineageOS 信息 | `com.android.messaging` | 系统自带，确保可用性的兜底 |
+
+设置默认短信应用：
+
+```bash
+adb shell cmd role add-role-holder android.app.role.SMS org.fossify.messages
+# 查看当前持有者
+adb shell cmd role get-role-holders android.app.role.SMS
+```
+
+### 拨号 / 联系人
+
+| 应用 | 包名 | 说明 |
+| --- | --- | --- |
+| Google 电话 | `com.google.android.dialer` | T9、双卡、通话记录合并、中文完善；来电识别库不覆盖中国大陆号码 |
+| **Fossify Phone** | `org.fossify.phone` | 开源、纯本地、约 5 MB，与 Fossify Messages 同风格 |
+| Koler | `com.chooloo.www.callmanager` | 开源，手势接听/挂断，界面漂亮；维护频率低 |
+| Truecaller | `com.truecaller` | 国内号码识别率最高，但需注册并上传通讯录，广告多 |
+| Google 联系人 | `com.google.android.contacts` | 云同步、合并重复联系人 |
+| **Fossify Contacts** | `org.fossify.contacts` | 开源，本地存储，支持 vCard 导入导出 |
+
+```bash
+adb shell cmd role add-role-holder android.app.role.DIALER org.fossify.phone
+```
+
+**重要限制**：通话中界面（InCallUI）由系统 `TelecomService` 控制，只有持有 `IN_CALL_SERVICE` 权限的系统应用能接管。第三方拨号器只能替换「拨号盘 / 通话记录 / 联系人」，接通后仍会回到系统界面。要彻底替换只能把应用放入 `/system/priv-app`。
+
+### 为什么这几个 ColorOS 应用没能移植成功
+
+| 应用 | 阻塞原因 | 结论 |
+| --- | --- | --- |
+| ColorOS 短信 `com.android.mms` | 判 SIM 卡用 `TelephonyManager.getUiccCardsInfo()`，需要 `READ_PRIVILEGED_PHONE_STATE`（signature\|privileged）；`UiccCardInfo` 无公开构造器，无法伪造 | 补桩后能启动、能看列表，**发送必失败**。除非做成系统应用 |
+| ColorOS 电话 `com.android.contacts` | 与 AOSP 的 `com.android.contacts` **包名冲突**；系统应用无法被 `pm uninstall --user 0` 删除（需 root）；签名不同无法覆盖安装 | 需改包名重打包（全局字符串替换，7 个 dex），且其内部可能校验自身身份 |
+| ColorOS 文档阅读器 `andes.oplus.documentsreader` | 启动白屏，依赖 `FlexibleWindowManager` 与 DRS SDK（OPPO 数据服务，`com.heytap.msp.okipc`）取列表 | 只能显示空壳，在线阅读依赖 OPPO 云服务 |
+
+### 移植通用方法论
+
+ColorOS 应用在本套 ROM 上的崩溃几乎都是同一个模式：**代码引用了 ColorOS 私有框架类，类不存在时整个类校验失败，抛 `NoClassDefFoundError`**。处理方式二选一：
+
+1. **补桩**——`javac --release 8` 编译同名空实现类 → `d8` 打成 dex → 塞进 APK 的 `classesN.dex` → 重签名
+2. **改 smali**——`baksmali` 反汇编目标类，把调用私有 API 的方法体改成常量返回 → `smali` 重新汇编替换对应 dex
+
+几个实战细节：
+
+- `return v0` 在 smali 里必须编码为 `0x000F`（`11x` 格式），写成 `0x0F00` 会被 ART 当成数据表，触发 `VerifyError`
+- 改 dex 时**不能把 `tries_size` 置 0**，否则整个 dex 被 ART 拒绝，表现为该类所有类都 `ClassNotFoundException`
+- 重打包 APK 时要保持每个 zip 条目的 `compress_type`（尤其 `resources.arsc` 必须是 STORED），否则安装失败
+- 补 `OplusBuild.getOplusOSVERSION()` 之类版本号时要注意：**返回值会参与功能分支**（本次时钟铃声就是因为它返回 17 < 22 而走了私有 action）
