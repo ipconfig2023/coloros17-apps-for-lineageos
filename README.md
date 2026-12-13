@@ -211,3 +211,37 @@ adb install -r Niagara-Launcher-1.16.41-label-fix.apk
 ### 遗留
 
 Niagara 还有一处 label 读取点（`classes.dex` 的 `b/NgQmDjZKWXEd298yEef7.kesjefDTvu()`），这次未打补丁 —— 该 dex 重新汇编时 smali 2.5.2 在 `Lb/NxwkktgWgDoHZPsUQxxoQC5;-><init>` 上报错（超大方法，与补丁无关）。实测主列表路径补上后症状消失，若日后复发需用 dexlib2 直接改字节码绕开 smali。
+---
+
+## 附赠：Grace Launcher（推荐替代 Niagara）
+
+`Grace-Launcher-1.3.1.apk` — 自由开源的列表式桌面，F-Droid 官方仓库原版，无破解残留、无广告、无跟踪。
+
+| 项 | 值 |
+| --- | --- |
+| 包名 | `com.galaxyrio.gracelauncher` |
+| 版本 | 1.3.1 (versionCode 18) |
+| 大小 | 12,062,226 字节 |
+| 来源 | `https://f-droid.org/repo/com.galaxyrio.gracelauncher_18.apk` |
+| minSdk | 28（Android 9） |
+
+### 安装
+
+```bash
+adb install -r -g Grace-Launcher-1.3.1.apk
+adb shell cmd role add-role-holder android.app.role.HOME com.galaxyrio.gracelauncher
+```
+
+不需要设为默认也能先试：启动后点设置页底部「直接进入桌面而不设置为默认启动器」。
+
+### 特点
+
+- 主屏是垂直应用列表 + 右侧字母索引，和 Niagara 同一思路但更接近 Material You
+- 顶部显示时钟、日期、电量、节日倒计时
+- 集成日程、通知、音乐控制（设置 → 效率）
+- 设置里自带 **备份与恢复**，换桌面或重装可直接还原
+- 完全开源，不存在 Niagara 那个「788 位数字串」的破解残留问题
+
+### 为什么换掉 Niagara
+
+`bitpit.launcher` 的 Pro 版是破解重签的，列表头部会渲染一段固定的 788 位数字（`header_text_view` 控件），来源不在 APK 资源里，是运行时算出来的，无法通过补丁消除。只能用「装一个应用触发 PACKAGE_ADDED 重建列表」的办法临时清掉。换成 Grace Launcher 后此问题不再存在。
