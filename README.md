@@ -160,3 +160,54 @@ ColorOS 应用在本套 ROM 上的崩溃几乎都是同一个模式：**代码�
 - 改 dex 时**不能把 `tries_size` 置 0**，否则整个 dex 被 ART 拒绝，表现为该类所有类都 `ClassNotFoundException`
 - 重打包 APK 时要保持每个 zip 条目的 `compress_type`（尤其 `resources.arsc` 必须是 STORED），否则安装失败
 - 补 `OplusBuild.getOplusOSVERSION()` 之类版本号时要注意：**返回值会参与功能分支**（本次时钟铃声就是因为它返回 17 < 22 而走了私有 action）
+---
+
+## 附赠：Niagara Launcher 数字串修复补丁
+
+### 症状
+
+Niagara Launcher（`bitpit.launcher`）在安装/卸载应用或开机扫描后，桌面上会冒出一整块几百位的数字，代替应用名。重启不自愈，清缓存能好但过一阵复发。
+
+### 根因
+
+Niagara 会在 PackageManager 刷新应用列表时读取应用名（`PackageItemInfo.loadLabel()`），偶尔拿到的 `CharSequence` 是被污染的垃圾数据。它的原代码只判断了「是否为空」，没有校验内容，于是垃圾既被渲染到桌面，也被写进了缓存数据库。
+
+### 补丁内容
+
+新增 `com.fix.LabelFix`（注入为 `classes4.dex`），在 `b/TguEdrlkF4VQ.smali` 的 `loadLabel → toString` 之后插入校验：
+
+```java
+public static CharSequence c(CharSequence label) {
+    if (label == null) return "";
+    String s = label.toString().trim();
+    if (s.isEmpty()) return "";
+    if (s.length() > 40) return "";                 // 几百位数字串
+    int digits = 0;
+    for (int i = 0; i < s.length(); i++)
+        if (s.charAt(i) >= '0' && s.charAt(i) <= '9') digits++;
+    if (s.length() > 12 && digits * 100 > s.length() * 85) return "";
+    return s;
+}
+```
+
+非法值返回空串，触发 Niagara 自带的「label 为空则回退包名」分支。合法应用名不受影响。
+
+### 安装
+
+```bash
+adb install -r Niagara-Launcher-1.16.41-label-fix.apk
+```
+
+**注意签名**：这个补丁版用标准 debug 证书签名。如果你的原版也是 debug 证书重签的（多数「Pro 版」如此），可以直接 `-r` 覆盖安装，**设置全部保留**。若签名不同会报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，此时只能先卸载（会丢设置，请先在桌面设置里导出备份）。
+
+### 回滚
+
+保留原始 APK，同样用 `-r` 覆盖即可恢复。
+
+### 不刷补丁的替代方案
+
+仓库里的 `fix-launcher.sh` 用 `pm trim-caches` 清掉 Niagara 的缓存索引，**不丢设置**，但属于事后修复，复发时需再跑一次。
+
+### 遗留
+
+Niagara 还有一处 label 读取点（`classes.dex` 的 `b/NgQmDjZKWXEd298yEef7.kesjefDTvu()`），这次未打补丁 —— 该 dex 重新汇编时 smali 2.5.2 在 `Lb/NxwkktgWgDoHZPsUQxxoQC5;-><init>` 上报错（超大方法，与补丁无关）。实测主列表路径补上后症状消失，若日后复发需用 dexlib2 直接改字节码绕开 smali。
