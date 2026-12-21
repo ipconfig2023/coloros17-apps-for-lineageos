@@ -26,7 +26,7 @@ adb shell settings delete global verifier_verify_adb_installs
 | 天气服务 | `com.coloros.weather.service` | 17.6.4 | 签名校验放行 + 隐私态恒为已同意 |
 | 时钟 | `com.coloros.alarmclock` | 17.6.70 | 24 个 OPPO 框架桩类 + 强制全屏闹钟提醒 + 铃声选择修复 |
 | 日历 | `com.coloros.calendar` | 17.3.50 | OSense 资源调度桩 + 前台服务修复（否则点通知闪退） |
-| 计算器 | `com.coloros.calculator` | 17.2.14 | 原版，可直接运行 |
+| 计算器 | `com.coloros.calculator` | 17.2.14 | 原版 + FlexibleWindowManager 桩（修复房贷计算器「贷款期限」崩溃） |
 | 指南针 | `com.coloros.compass2` | 17.3.12 | + FlexibleWindowManager 桩 |
 | 文件管理 | `com.coloros.filemanager` | 17.9.12 | 原版 |
 | 便签 | `com.coloros.note` | 17.0.20 | 原版 |
@@ -80,6 +80,9 @@ sha256sum -c SHA256SUMS.txt
 ```
 
 ## 更新记录
+
+### 2026-12-21
+- **计算器**：修复房贷计算器点「贷款期限」崩溃。点选期限会弹 COUI 选择器对话框，COUIAlertDialogMaxLinearLayout.onAttachedToWindow → UIUtil.isInFreeFormModeWindowMode() 引用 ColorOS 私有类 com.oplus.flexiblewindow.FlexibleWindowManager，LineageOS 无此类 → NoClassDefFoundError 崩溃。处理：把 FlexibleWindowManager 桩类（getFlexibleWindowState 返回 0、isInPocketStudio/isSupportPocketStudio 返回 false 等）以 classes3.dex 注入计算器 APK 后重新签名。实测期限选择器可正常弹出、滚动并确定（30 年 ↔ 3 年），无崩溃。注意：新版签名与原安装版不同，需先卸载旧版再安装（计算器历史记录会清空）。
 
 ### 2026-12-13
 - **时钟**：修复「铃声选不了」。根因是 `j7.c.a()` 把 `RINGTONE_PICKER` 的 `setPackage` 钉死成 `com.android.settings`，而 AOSP 的设置应用里没有 `RingtonePickerActivity`，Activity 启动即返回。同时 `com.oplus.clock.common.utils.f.c()` 用 `OplusBuild.getOplusOSVERSION() >= 22` 判断是否使用标准 action，桩类返回 17 导致走了私有 action `oppo.intent.action.ACTION_MUSIC_SELECT`（AOSP 无人处理）。两处均已修正：`f.c()` 恒 true + 去掉 `setPackage`，现在正确解析到 `com.android.soundpicker/.RingtonePickerActivity`，铃声列表正常。
